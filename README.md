@@ -1,91 +1,45 @@
 # aw-import-rescuetime
 
-Import [RescueTime](https://www.rescuetime.com/) exports into [ActivityWatch](https://activitywatch.net/).
+Import your [RescueTime](https://www.rescuetime.com/) history into [ActivityWatch](https://activitywatch.net/).
 
-RescueTime is a popular productivity tracker. This tool lets you migrate your historical activity data into ActivityWatch.
-
-## Installation
-
-```bash
-pip install aw-import-rescuetime
-```
-
-Or with uv:
-```bash
-uv tool install aw-import-rescuetime
-```
+It appears in ActivityWatch as a device of its own, `rescuetime`, next to your computer. Your categories apply to it, too.
 
 ## Usage
 
-### 1. Export from RescueTime
+You need
 
-1. Go to **Reports → Detailed → Activity by Category**
-2. Set date range (e.g. last year)
-3. Click **Export as CSV**
+- ActivityWatch running,
+- an API key from RescueTime: log in and create one on <https://www.rescuetime.com/anapi/manage>,
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches everything else. On Windows, open PowerShell, install uv with `winget install astral-sh.uv`, then close PowerShell and open it again.
 
-### 2. Preview the data
-
-```bash
-aw-import-rescuetime preview rescuetime_export.csv
-```
-
-Output shows a table of activities with duration, category, and productivity scores, plus a category summary.
-
-Add `--json` for machine-readable output:
-```bash
-aw-import-rescuetime preview rescuetime_export.csv --json | jq '.[] | select(.data.productivity == 2)'
-```
-
-### 3. Import into ActivityWatch
-
-Make sure ActivityWatch is running, then:
-
-```bash
-aw-import-rescuetime import-data rescuetime_export.csv
-```
-
-Events are imported into a new bucket `aw-import-rescuetime`. Each event corresponds to one activity row from the CSV.
-
-**Note**: RescueTime exports aggregate data by date, not by precise timestamp. Each imported event has a timestamp of midnight UTC on the activity date, with the reported duration. This means you get accurate *totals* but not exact *when* within the day.
-
-### Options
+Look at what would be imported, from the day you choose until today. It asks for your API key:
 
 ```
---aw-url    ActivityWatch API URL (default: http://localhost:5600/api)
---bucket    Target bucket ID (default: aw-import-rescuetime)
---dry-run   Preview without importing
+uvx --from https://github.com/TimeToBuildBob/aw-import-rescuetime/archive/refs/heads/main.zip aw-import-rescuetime preview --from 2024-01-01
 ```
 
-## Event Format
+And import it:
 
-Each imported event has this structure:
-
-```json
-{
-  "timestamp": "2024-01-15T00:00:00+00:00",
-  "duration": 3600,
-  "data": {
-    "activity": "Visual Studio Code",
-    "category": "Editing & IDE",
-    "productivity": 2,
-    "productivity_label": "Very Productive",
-    "number_of_people": 1
-  }
-}
+```
+uvx --from https://github.com/TimeToBuildBob/aw-import-rescuetime/archive/refs/heads/main.zip aw-import-rescuetime import-data --from 2024-01-01
 ```
 
-Productivity scores:
-- `2`: Very Productive
-- `1`: Productive
-- `0`: Neutral
-- `-1`: Distracting
-- `-2`: Very Distracting
+In ActivityWatch, click **Activity**, choose the device `rescuetime`, and go to a day on which RescueTime ran.
 
-## Related Projects
+## Good to know
 
-- [TimeToBuildBob/aw-import-toggl](https://github.com/TimeToBuildBob/aw-import-toggl) — Import Toggl Track exports
-- [ActivityWatch/aw-import-ical](https://github.com/ActivityWatch/aw-import-ical) — Import iCal calendars
-- [0xbrayo/aw-import-wakatime](https://github.com/0xbrayo/aw-import-wakatime) — Import WakaTime exports
+- **To the hour, not to the minute:** the history is fetched as the time spent on each activity in each hour. Within an hour, the activities are placed one after the other from its start. The totals of an hour and a day are right; the exact minute of something is not known.
+- **Two devices at once:** if an hour has more than 60 minutes of activity, all of it is shortened in proportion to fit.
+- **Time zone:** times are read in your computer's time zone. If RescueTime is set to another one, add it: `--timezone Europe/Stockholm`.
+- **Importing again** brings the days you ask for up to date. Everything else stays.
+- **To undo an import,** delete the buckets `aw-import-rescuetime-window_rescuetime` and `aw-import-rescuetime-afk_rescuetime` on ActivityWatch's **Data** page.
+- RescueTime's category and productivity score are kept with each entry. You see them on the **Timeline** page when you click one.
+- The key is sent to RescueTime only and not stored.
+- CSV files that you got from the API by hour (`perspective=interval&resolution_time=hour&restrict_kind=activity`) can be given instead of `--from`.
+
+## Tried with
+
+Two months of real data (2011 and 2015) in the API's CSV format, in ActivityWatch v0.14.6. Fetching with a real API key has not been tried yet, because we have no RescueTime account. If it worked for you, or didn't, please [say so](https://github.com/TimeToBuildBob/aw-import-rescuetime/issues).
 
 ## License
 
