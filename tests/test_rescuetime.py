@@ -49,6 +49,34 @@ def test_two_devices_at_once_fit_into_the_hour():
     assert [e["duration"] for e in parse(JULY)[utc(2024, 7, 15, 8)]] == [1800, 1800]
 
 
+# The clocks go back from 03:00 to 02:00, so both hours have the same time.
+OCTOBER = (
+    "2024-10-27T02:00:00,3000,1,Mail,Email,0\n"
+    "2024-10-27T02:00:00,2400,1,youtube.com,Video,-2\n"
+)
+OCTOBER_LATER = "2024-10-27T03:00:00,600,1,Mail,Email,0\n"
+
+
+def test_the_repeated_hour_keeps_both_hours():
+    hours = parse(OCTOBER + OCTOBER_LATER)
+    events = [e for hour in hours.values() for e in hour]
+    assert [e["duration"] for e in events] == [3000, 2400, 600]
+    assert rt._start(events[2]) == utc(2024, 10, 27, 2)
+    # More than two hours are still shortened, and other hours are as before.
+    double = [e["duration"] for e in parse(OCTOBER * 2)[utc(2024, 10, 27, 0)]]
+    assert sum(double) == pytest.approx(7200, abs=0.01)
+    assert list(parse(OCTOBER_LATER)) == [utc(2024, 10, 27, 2)]
+
+
+def test_importing_the_repeated_hour_again_replaces_it(web):
+    zone = ZoneInfo("Europe/Stockholm")
+    first = OCTOBER + "2024-10-27T02:00:00,900,1,github.com,General Software Development,2\n"
+    for text in (first, first.replace(",900,", ",1200,")):
+        rt.store("http://aw", [rt.parse_csv((HEADER + text).splitlines(), zone)])
+    stored = web.buckets[rt.ACTIVITIES[0]]
+    assert sorted(e["duration"] for e in stored) == [1200, 2400, 3000]
+
+
 @pytest.mark.parametrize(
     "text, message",
     [("Date,Activity\n", "no column Time Spent"), (HEADER + "2024-07-15,60,1,Mail,Email,0\n", "by hour")],

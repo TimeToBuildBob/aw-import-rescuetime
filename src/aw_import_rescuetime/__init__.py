@@ -58,6 +58,8 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
     The order within an hour is not known, so its activities are laid one after
     the other from the start of the hour. If they add up to more than the hour,
     because two devices were used at once, they are shortened in proportion.
+    When the clocks go back, RescueTime gives the hour and its repetition the
+    same time, so there is room for both.
     """
     reader = csv.DictReader(lines)
     missing = [c for c in NEEDED if c not in (reader.fieldnames or [])]
@@ -65,6 +67,7 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
         raise ImportFailed(f"This is not RescueTime's CSV: no column {', '.join(missing)}.")
 
     rows: dict[datetime, list[tuple[int, dict]]] = defaultdict(list)
+    ends: dict[datetime, datetime] = {}
     for row in reader:
         try:
             local = datetime.strptime(row["Date"], "%Y-%m-%dT%H:%M:%S")
@@ -72,7 +75,8 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
         except (TypeError, ValueError) as e:
             raise ImportFailed(f"Line {reader.line_num}: {e}. The data has to be by hour.")
         # Without a zone, astimezone() takes the time as local to this computer.
-        hour = local.replace(minute=0, second=0, tzinfo=tz).astimezone(timezone.utc)
+        local = local.replace(minute=0, second=0, tzinfo=tz)
+        hour = local.astimezone(timezone.utc)
         if seconds > 0:
             activity = row["Activity"] or "unknown"
             data = {
@@ -82,16 +86,21 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
                 "productivity": int(row.get("Productivity") or 0),
             }
             rows[hour].append((seconds, data))
+            # More than an hour later if the clocks go back in between.
+            ends[hour] = max(hour + HOUR, (local + HOUR).astimezone(timezone.utc))
 
     hours: Hours = defaultdict(list)
     for hour, activities in sorted(rows.items()):
-        scale = min(1.0, HOUR.total_seconds() / sum(seconds for seconds, _ in activities))
+        room = (ends[hour] - hour).total_seconds()
+        scale = min(1.0, room / sum(seconds for seconds, _ in activities))
         start = hour
         for seconds, data in activities:
             # aw-server keeps milliseconds
             duration = int(seconds * scale * 1000) / 1000
             hours[hour].append(_event(start, duration, data))
             start += timedelta(seconds=duration)
+        # So that importing again also replaces what is in the repetition.
+        hours.setdefault(ends[hour] - HOUR, [])
     return hours
 
 
