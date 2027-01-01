@@ -191,6 +191,13 @@ def store(aw_url: str, periods: list[Hours]) -> int:
     return added
 
 
+def _zone(tz_name: Optional[str]) -> Optional[ZoneInfo]:
+    try:
+        return ZoneInfo(tz_name) if tz_name else None
+    except (KeyError, ValueError, OSError):
+        raise ImportFailed(f"Unknown time zone {tz_name}. Example: Europe/Stockholm")
+
+
 def _load(
     files: Optional[list[Path]],
     first: Optional[datetime],
@@ -198,10 +205,7 @@ def _load(
     key: Optional[str],
     tz_name: Optional[str],
 ) -> list[Hours]:
-    try:
-        tz = ZoneInfo(tz_name) if tz_name else None
-    except (KeyError, ValueError, OSError):
-        raise ImportFailed(f"Unknown time zone {tz_name}. Example: Europe/Stockholm")
+    tz = _zone(tz_name)
     periods = []
     if files:
         for path in files:
@@ -247,6 +251,7 @@ def preview(
     """Show what would be imported, without importing it."""
     try:
         periods = _load(files, first, last, key, tz)
+        zone = _zone(tz)
         events = [e for period in periods for hour in period.values() for e in hour]
     except ImportFailed as e:
         console.print(f"[red]{escape(str(e))}[/red]")
@@ -254,7 +259,7 @@ def preview(
     totals: dict[str, float] = defaultdict(float)
     for event in events:
         totals[event["data"]["app"]] += event["duration"]
-    days = [_start(e).astimezone() for e in events]
+    days = [_start(e).astimezone(zone) for e in events]
     table = Table(title=f"{min(days):%Y-%m-%d} to {max(days):%Y-%m-%d}, {len(events)} entries")
     table.add_column("Activity")
     table.add_column("Hours", justify="right")
@@ -276,6 +281,7 @@ def import_data(
     """Import RescueTime's history. Run it again to bring it up to date."""
     try:
         periods = _load(files, first, last, key, tz)
+        zone = _zone(tz)
         added = store(aw_url, periods)
     except ImportFailed as e:
         console.print(f"[red]{escape(str(e))}[/red]")
@@ -286,7 +292,7 @@ def import_data(
     except requests.RequestException as e:
         console.print(f"[red]The import failed: {escape(str(e))}[/red]")
         raise typer.Exit(1)
-    days = [hour.astimezone() for period in periods for hour in period]
+    days = [hour.astimezone(zone) for period in periods for hour in period]
     count = sum(len(events) for period in periods for events in period.values())
     console.print(f"[green]{count} entries, {added} of them new.[/green]")
     console.print(

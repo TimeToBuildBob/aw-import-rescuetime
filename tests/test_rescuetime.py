@@ -1,5 +1,6 @@
 """The sample has the header and formats of RescueTime's real answers."""
 
+import time
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -137,6 +138,19 @@ def test_importing_again_follows_rescuetime(web):
     assert len(stored) == 5  # January is still there
     assert sorted(e["duration"] for e in stored) == [60, 900, 1200, 1800, 1800]
     assert sorted(e["duration"] for e in web.buckets[rt.ACTIVE[0]]) == [60, 2100, 3600]
+
+
+@pytest.mark.parametrize("command", ["import-data", "preview"])
+def test_days_are_named_in_the_zone_of_the_data(web, monkeypatch, command):
+    # 09:00 in Kolkata is still the 14th in Los Angeles.
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    web.csv = {"2024-07": JULY}
+    zone = ["--timezone", "Asia/Kolkata"]
+    args = [command, "--from", "2024-07-01", "--to", "2024-07-31", *zone]
+    result = CliRunner().invoke(rt.app, args, env={"RESCUETIME_KEY": "good"})
+    assert result.exit_code == 0, result.output
+    assert "2024-07-15" in result.output and "2024-07-14" not in result.output
 
 
 def test_a_wrong_key_is_explained_and_not_printed(web):
