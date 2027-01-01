@@ -140,11 +140,22 @@ def test_importing_again_follows_rescuetime(web):
     assert sorted(e["duration"] for e in web.buckets[rt.ACTIVE[0]]) == [60, 2100, 3600]
 
 
-@pytest.mark.parametrize("command", ["import-data", "preview"])
-def test_days_are_named_in_the_zone_of_the_data(web, monkeypatch, command):
-    # 09:00 in Kolkata is still the 14th in Los Angeles.
-    monkeypatch.setenv("TZ", "America/Los_Angeles")
+@pytest.fixture
+def los_angeles():
+    """This computer's time zone is Los Angeles."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("Windows has no way to set the zone of one process")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Los_Angeles")
+        time.tzset()
+        yield
     time.tzset()
+
+
+@pytest.mark.usefixtures("los_angeles")
+@pytest.mark.parametrize("command", ["import-data", "preview"])
+def test_days_are_named_in_the_zone_of_the_data(web, command):
+    # 09:00 in Kolkata is still the 14th in Los Angeles.
     web.csv = {"2024-07": JULY}
     zone = ["--timezone", "Asia/Kolkata"]
     args = [command, "--from", "2024-07-01", "--to", "2024-07-31", *zone]
