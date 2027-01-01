@@ -32,6 +32,7 @@ In ActivityWatch, click **Activity**, choose the device `rescuetime`, and go to 
 - **Two devices at once:** if an hour has more than 60 minutes of activity, all of it is shortened in proportion to fit.
 - **Time zone:** times are read in your computer's time zone. If RescueTime is set to another one, add it: `--timezone Europe/Stockholm`.
 - **Importing again** brings the days you ask for up to date. Everything else stays.
+- **Entries removed in RescueTime:** an entry at the very start or end of the imported time that you removed in RescueTime stays until you undo the import.
 - **To undo an import,** delete the buckets `aw-import-rescuetime-window_rescuetime` and `aw-import-rescuetime-afk_rescuetime` on ActivityWatch's **Data** page.
 - RescueTime's category and productivity score are kept with each entry. You see them on the **Timeline** page when you click one.
 - The key is sent to RescueTime only and not stored.
