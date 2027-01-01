@@ -58,6 +58,8 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
     The order within an hour is not known, so its activities are laid one after
     the other from the start of the hour. If they add up to more than the hour,
     because two devices were used at once, they are shortened in proportion.
+    When the clocks go back, RescueTime gives the hour and its repetition the
+    same time, so there is room for both.
     """
     reader = csv.DictReader(lines)
     missing = [c for c in NEEDED if c not in (reader.fieldnames or [])]
@@ -65,6 +67,7 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
         raise ImportFailed(f"This is not RescueTime's CSV: no column {', '.join(missing)}.")
 
     rows: dict[datetime, list[tuple[int, dict]]] = defaultdict(list)
+    ends: dict[datetime, datetime] = {}
     for row in reader:
         try:
             local = datetime.strptime(row["Date"], "%Y-%m-%dT%H:%M:%S")
@@ -72,7 +75,8 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
         except (TypeError, ValueError) as e:
             raise ImportFailed(f"Line {reader.line_num}: {e}. The data has to be by hour.")
         # Without a zone, astimezone() takes the time as local to this computer.
-        hour = local.replace(minute=0, second=0, tzinfo=tz).astimezone(timezone.utc)
+        local = local.replace(minute=0, second=0, tzinfo=tz)
+        hour = local.astimezone(timezone.utc)
         if seconds > 0:
             activity = row["Activity"] or "unknown"
             data = {
@@ -82,16 +86,21 @@ def parse_csv(lines: Iterable[str], tz: Optional[ZoneInfo] = None) -> Hours:
                 "productivity": int(row.get("Productivity") or 0),
             }
             rows[hour].append((seconds, data))
+            # More than an hour later if the clocks go back in between.
+            ends[hour] = max(hour + HOUR, (local + HOUR).astimezone(timezone.utc))
 
     hours: Hours = defaultdict(list)
     for hour, activities in sorted(rows.items()):
-        scale = min(1.0, HOUR.total_seconds() / sum(seconds for seconds, _ in activities))
+        room = (ends[hour] - hour).total_seconds()
+        scale = min(1.0, room / sum(seconds for seconds, _ in activities))
         start = hour
         for seconds, data in activities:
             # aw-server keeps milliseconds
             duration = int(seconds * scale * 1000) / 1000
             hours[hour].append(_event(start, duration, data))
             start += timedelta(seconds=duration)
+        # So that importing again also replaces what is in the repetition.
+        hours.setdefault(ends[hour] - HOUR, [])
     return hours
 
 
@@ -191,6 +200,13 @@ def store(aw_url: str, periods: list[Hours]) -> int:
     return added
 
 
+def _zone(tz_name: Optional[str]) -> Optional[ZoneInfo]:
+    try:
+        return ZoneInfo(tz_name) if tz_name else None
+    except (KeyError, ValueError, OSError):
+        raise ImportFailed(f"Unknown time zone {tz_name}. Example: Europe/Stockholm")
+
+
 def _load(
     files: Optional[list[Path]],
     first: Optional[datetime],
@@ -198,10 +214,7 @@ def _load(
     key: Optional[str],
     tz_name: Optional[str],
 ) -> list[Hours]:
-    try:
-        tz = ZoneInfo(tz_name) if tz_name else None
-    except (KeyError, ValueError, OSError):
-        raise ImportFailed(f"Unknown time zone {tz_name}. Example: Europe/Stockholm")
+    tz = _zone(tz_name)
     periods = []
     if files:
         for path in files:
@@ -247,6 +260,7 @@ def preview(
     """Show what would be imported, without importing it."""
     try:
         periods = _load(files, first, last, key, tz)
+        zone = _zone(tz)
         events = [e for period in periods for hour in period.values() for e in hour]
     except ImportFailed as e:
         console.print(f"[red]{escape(str(e))}[/red]")
@@ -254,7 +268,7 @@ def preview(
     totals: dict[str, float] = defaultdict(float)
     for event in events:
         totals[event["data"]["app"]] += event["duration"]
-    days = [_start(e).astimezone() for e in events]
+    days = [_start(e).astimezone(zone) for e in events]
     table = Table(title=f"{min(days):%Y-%m-%d} to {max(days):%Y-%m-%d}, {len(events)} entries")
     table.add_column("Activity")
     table.add_column("Hours", justify="right")
@@ -276,6 +290,7 @@ def import_data(
     """Import RescueTime's history. Run it again to bring it up to date."""
     try:
         periods = _load(files, first, last, key, tz)
+        zone = _zone(tz)
         added = store(aw_url, periods)
     except ImportFailed as e:
         console.print(f"[red]{escape(str(e))}[/red]")
@@ -286,7 +301,7 @@ def import_data(
     except requests.RequestException as e:
         console.print(f"[red]The import failed: {escape(str(e))}[/red]")
         raise typer.Exit(1)
-    days = [hour.astimezone() for period in periods for hour in period]
+    days = [hour.astimezone(zone) for period in periods for hour in period]
     count = sum(len(events) for period in periods for events in period.values())
     console.print(f"[green]{count} entries, {added} of them new.[/green]")
     console.print(

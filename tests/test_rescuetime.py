@@ -1,5 +1,6 @@
 """The sample has the header and formats of RescueTime's real answers."""
 
+import time
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -46,6 +47,34 @@ def test_activities_follow_each_other_within_the_hour():
 
 def test_two_devices_at_once_fit_into_the_hour():
     assert [e["duration"] for e in parse(JULY)[utc(2024, 7, 15, 8)]] == [1800, 1800]
+
+
+# The clocks go back from 03:00 to 02:00, so both hours have the same time.
+OCTOBER = (
+    "2024-10-27T02:00:00,3000,1,Mail,Email,0\n"
+    "2024-10-27T02:00:00,2400,1,youtube.com,Video,-2\n"
+)
+OCTOBER_LATER = "2024-10-27T03:00:00,600,1,Mail,Email,0\n"
+
+
+def test_the_repeated_hour_keeps_both_hours():
+    hours = parse(OCTOBER + OCTOBER_LATER)
+    events = [e for hour in hours.values() for e in hour]
+    assert [e["duration"] for e in events] == [3000, 2400, 600]
+    assert rt._start(events[2]) == utc(2024, 10, 27, 2)
+    # More than two hours are still shortened, and other hours are as before.
+    double = [e["duration"] for e in parse(OCTOBER * 2)[utc(2024, 10, 27, 0)]]
+    assert sum(double) == pytest.approx(7200, abs=0.01)
+    assert list(parse(OCTOBER_LATER)) == [utc(2024, 10, 27, 2)]
+
+
+def test_importing_the_repeated_hour_again_replaces_it(web):
+    zone = ZoneInfo("Europe/Stockholm")
+    first = OCTOBER + "2024-10-27T02:00:00,900,1,github.com,General Software Development,2\n"
+    for text in (first, first.replace(",900,", ",1200,")):
+        rt.store("http://aw", [rt.parse_csv((HEADER + text).splitlines(), zone)])
+    stored = web.buckets[rt.ACTIVITIES[0]]
+    assert sorted(e["duration"] for e in stored) == [1200, 2400, 3000]
 
 
 @pytest.mark.parametrize(
@@ -137,6 +166,30 @@ def test_importing_again_follows_rescuetime(web):
     assert len(stored) == 5  # January is still there
     assert sorted(e["duration"] for e in stored) == [60, 900, 1200, 1800, 1800]
     assert sorted(e["duration"] for e in web.buckets[rt.ACTIVE[0]]) == [60, 2100, 3600]
+
+
+@pytest.fixture
+def los_angeles():
+    """This computer's time zone is Los Angeles."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("Windows has no way to set the zone of one process")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Los_Angeles")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+@pytest.mark.usefixtures("los_angeles")
+@pytest.mark.parametrize("command", ["import-data", "preview"])
+def test_days_are_named_in_the_zone_of_the_data(web, command):
+    # 09:00 in Kolkata is still the 14th in Los Angeles.
+    web.csv = {"2024-07": JULY}
+    zone = ["--timezone", "Asia/Kolkata"]
+    args = [command, "--from", "2024-07-01", "--to", "2024-07-31", *zone]
+    result = CliRunner().invoke(rt.app, args, env={"RESCUETIME_KEY": "good"})
+    assert result.exit_code == 0, result.output
+    assert "2024-07-15" in result.output and "2024-07-14" not in result.output
 
 
 def test_a_wrong_key_is_explained_and_not_printed(web):

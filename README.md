@@ -29,7 +29,7 @@ In ActivityWatch, click **Activity**, choose the device `rescuetime`, and go to 
 ## Good to know
 
 - **To the hour, not to the minute:** the history is fetched as the time spent on each activity in each hour. Within an hour, the activities are placed one after the other from its start. The totals of an hour and a day are right; the exact minute of something is not known.
-- **Two devices at once:** if an hour has more than 60 minutes of activity, all of it is shortened in proportion to fit.
+- **Two devices at once:** if an hour has more than 60 minutes of activity, all of it is shortened in proportion to fit. The hour that repeats when the clocks go back has room for 120 minutes.
 - **Time zone:** times are read in your computer's time zone. If RescueTime is set to another one, add it: `--timezone Europe/Stockholm`.
 - **Importing again** brings the days you ask for up to date. Everything else stays.
 - **Entries removed in RescueTime:** an entry at the very start or end of the imported time that you removed in RescueTime stays until you undo the import.
